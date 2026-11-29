@@ -62,6 +62,9 @@ describe('Build image', () => {
     expect(
       dockerCalls.some((call) => call.startsWith('build --pull=false')),
     ).toBe(true);
+    expect(
+      dockerCalls.find((call) => call.startsWith('build --pull=false')),
+    ).toContain('--label org.opencontainers.image.version=123-abcdef0');
     expect(dockerCalls.join('\n')).not.toContain('docker.io');
   });
 
