@@ -1,4 +1,4 @@
-FROM node:22-alpine AS build
+FROM localhost/taavoni-node:22-alpine AS build
 
 WORKDIR /app
 
@@ -13,7 +13,7 @@ COPY src ./src
 COPY filters ./filters
 RUN npm run build && npm prune --omit=dev
 
-FROM node:22-alpine AS runtime
+FROM localhost/taavoni-node:22-alpine AS runtime
 
 RUN apk add --no-cache dumb-init openssl
 
