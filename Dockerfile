@@ -1,9 +1,9 @@
-FROM node:22-alpine AS build
+FROM localhost/taavoni-node:22-alpine AS build
 
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN DEBUG=prisma:download,prisma:fetch-engine:* npm ci --registry=https://mirror2.chabokan.net/npm/ --replace-registry-host=always --no-audit --fetch-retries=1 --fetch-timeout=30000 --foreground-scripts --loglevel=http
 
 COPY prisma ./prisma
 RUN npx prisma generate
@@ -11,11 +11,13 @@ RUN npx prisma generate
 COPY nest-cli.json tsconfig.json tsconfig.build.json ./
 COPY src ./src
 COPY filters ./filters
-RUN npm run build && npm prune --omit=dev
+RUN npm run build && npm prune --omit=dev --offline --no-audit
 
-FROM node:22-alpine AS runtime
+FROM localhost/taavoni-node:22-alpine AS runtime
 
-RUN apk add --no-cache dumb-init openssl
+RUN alpine_version="$(cut -d. -f1,2 /etc/alpine-release)" \
+    && printf 'https://mirror.arvancloud.ir/alpine/v%s/main\nhttps://mirror.arvancloud.ir/alpine/v%s/community\n' "$alpine_version" "$alpine_version" > /etc/apk/repositories \
+    && apk add --no-cache dumb-init openssl
 
 WORKDIR /app
 ENV NODE_ENV=production \
