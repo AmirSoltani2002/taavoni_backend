@@ -115,6 +115,17 @@ describe('Deploy script', () => {
     expect(sshCalls[0]).not.toContain('docker compose pull');
   });
 
+  it('deploys only backend when Compose also lists dependency images', () => {
+    const { status, sshCalls } = runDeploy({
+      composeImage: 'postgres:16\nexample/backend:latest',
+    });
+
+    expect(status).toBe(0);
+    expect(sshCalls).toHaveLength(1);
+    expect(sshCalls[0]).toContain('docker compose config --images backend');
+    expect(sshCalls[0]).toContain('--wait-timeout 300 backend');
+  });
+
   it('restores the previous image when deployment fails', () => {
     const { status, dockerCalls, sshCalls } = runDeploy({ failFirstSsh: true });
 
