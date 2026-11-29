@@ -3,7 +3,7 @@ FROM localhost/taavoni-node:22-alpine AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci --registry=https://repo.hmirror.ir/npm/ --replace-registry-host=always --no-audit --fetch-retries=1 --fetch-timeout=30000
+RUN DEBUG=prisma:download,prisma:fetch-engine:* npm ci --registry=https://mirror2.chabokan.net/npm/ --replace-registry-host=always --no-audit --fetch-retries=1 --fetch-timeout=30000 --foreground-scripts --loglevel=http
 
 COPY prisma ./prisma
 RUN npx prisma generate
