@@ -297,6 +297,30 @@ describe('User identifier API', () => {
       .expect(403);
   });
 
+  it('GET /api/users excludes password hashes from the admin list', async () => {
+    db.userinfo.findMany.mockImplementation(
+      ({ omit }: { omit: { password: boolean } }) =>
+        Promise.resolve([
+          {
+            ...storedUser,
+            password: omit.password ? undefined : storedUser.password,
+          },
+        ]),
+    );
+
+    const response = await request(httpServer)
+      .get('/api/users')
+      .set('Cookie', 'tokenut=test-session')
+      .expect(200);
+
+    const users = response.body as Record<string, unknown>[];
+    expect(users).toMatchObject([{ id: 7, identifier: 15 }]);
+    expect(users[0]).not.toHaveProperty('password');
+    expect(db.userinfo.findMany).toHaveBeenCalledWith({
+      omit: { password: true },
+    });
+  });
+
   it.each([
     '/api/users/national/0012345678',
     '/api/users/email/test@example.test',

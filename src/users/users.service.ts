@@ -26,7 +26,7 @@ export class UsersService {
   }
 
   async findAll() {
-    return this.db.userinfo.findMany();
+    return this.db.userinfo.findMany({ omit: { password: true } });
   }
 
   async findOne(id: number) {
