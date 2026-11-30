@@ -118,18 +118,18 @@ databaseSuite('User identifier PostgreSQL integration', () => {
   it('enforces uniqueness including zero and permits reuse after clearing', async () => {
     await db.userinfo.update({
       where: { id: ownerId },
-      data: { identifier: 0 },
+      data: { identifier: '0' },
     });
     await expect(
-      db.userinfo.update({ where: { id: adminId }, data: { identifier: 0 } }),
+      db.userinfo.update({ where: { id: adminId }, data: { identifier: '0' } }),
     ).rejects.toMatchObject({ code: 'P2002' });
     await db.userinfo.update({
       where: { id: ownerId },
       data: { identifier: null },
     });
     await expect(
-      db.userinfo.update({ where: { id: adminId }, data: { identifier: 0 } }),
-    ).resolves.toMatchObject({ identifier: 0 });
+      db.userinfo.update({ where: { id: adminId }, data: { identifier: '0' } }),
+    ).resolves.toMatchObject({ identifier: '0' });
     await expect(
       db.userinfo.findUnique({ where: { id: ownerId } }),
     ).resolves.toMatchObject({ id: ownerId, identifier: null });
@@ -138,7 +138,7 @@ databaseSuite('User identifier PostgreSQL integration', () => {
   it('rejects duplicate identifiers during creation', async () => {
     await db.userinfo.update({
       where: { id: ownerId },
-      data: { identifier: 42 },
+      data: { identifier: 'A-0012' },
     });
     await expect(
       db.userinfo.create({
@@ -148,25 +148,32 @@ databaseSuite('User identifier PostgreSQL integration', () => {
           sex: 'male',
           password: 'test-hash',
           nationalNumber: `${prefix}-duplicate`,
-          identifier: 42,
+          identifier: 'A-0012',
         },
       }),
     ).rejects.toMatchObject({ code: 'P2002' });
   });
 
-  it('enforces non-negative values even on direct database writes', async () => {
-    await expect(
-      db.userinfo.update({ where: { id: ownerId }, data: { identifier: -1 } }),
-    ).rejects.toThrow();
+  it('stores text and keeps leading zeroes distinct from other values', async () => {
+    await db.userinfo.update({
+      where: { id: ownerId },
+      data: { identifier: '0012' },
+    });
     await expect(
       db.userinfo.findUnique({ where: { id: ownerId } }),
-    ).resolves.toMatchObject({ identifier: null });
+    ).resolves.toMatchObject({ identifier: '0012' });
+    await expect(
+      db.userinfo.update({
+        where: { id: adminId },
+        data: { identifier: '12' },
+      }),
+    ).resolves.toMatchObject({ identifier: '12' });
   });
 
   it('omits identifiers from ticket participants and chat senders', async () => {
     await db.userinfo.update({
       where: { id: adminId },
-      data: { identifier: 42 },
+      data: { identifier: '42' },
     });
     const tickets = new OtherTicketsService(db);
     const list = await tickets.findAllUser(ownerId);

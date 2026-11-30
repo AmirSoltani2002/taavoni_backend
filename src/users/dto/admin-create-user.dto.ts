@@ -1,15 +1,19 @@
 import { Transform, type TransformFnParams } from 'class-transformer';
-import { IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsOptional, IsString, Matches } from 'class-validator';
 import { CreateUserDto } from './create-user.dto';
 
 export class AdminCreateUserDto extends CreateUserDto {
-  // Preserve the JSON value: implicit conversion would turn false/'' into 0.
-  @Transform(
-    ({ obj, key }: TransformFnParams) => (obj as Record<string, unknown>)[key],
-  )
+  // Read the raw JSON value so implicit conversion cannot turn false into text.
+  @Transform(({ obj, key }: TransformFnParams) => {
+    const value = (obj as Record<string, unknown>)[key];
+    return typeof value === 'number' &&
+      Number.isSafeInteger(value) &&
+      value >= 0
+      ? String(value)
+      : value;
+  })
   @IsOptional()
-  @IsInt()
-  @Min(0)
-  @Max(2147483647)
-  identifier?: number | null;
+  @IsString()
+  @Matches(/\S/)
+  identifier?: string | null;
 }

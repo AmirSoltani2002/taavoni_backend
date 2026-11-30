@@ -25,7 +25,7 @@ const newUser = {
 const storedUser = {
   id: 7,
   ...newUser,
-  identifier: 15,
+  identifier: '15',
   isargaryType: 'none',
 };
 
@@ -105,11 +105,11 @@ describe('User identifier API', () => {
         .set('Cookie', 'tokenut=test-session')
         .send({ ...newUser, identifier: 0 })
         .expect(201);
-      expect(response.body).toMatchObject({ id: 8, identifier: 0 });
+      expect(response.body).toMatchObject({ id: 8, identifier: '0' });
       expect(response.body).not.toHaveProperty('password');
       expect(db.userinfo.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
-          identifier: 0,
+          identifier: '0',
           password: 'hashed',
         }) as unknown,
       });
@@ -121,18 +121,19 @@ describe('User identifier API', () => {
     async (type) => {
       jwt.verifyAsync.mockResolvedValue({ id: 1, type });
       for (const identifier of [0, 42, 2147483647, null]) {
+        const stored = identifier === null ? null : String(identifier);
         await request(httpServer)
           .patch('/api/users/7')
           .set('Cookie', 'tokenut=test-session')
           .send({ identifier })
           .expect(200)
           .expect(({ body }: { body: Record<string, unknown> }) => {
-            expect(body.identifier).toBe(identifier);
+            expect(body.identifier).toBe(stored);
             expect(body).not.toHaveProperty('password');
           });
         expect(db.userinfo.update).toHaveBeenLastCalledWith({
           where: { id: 7 },
-          data: expect.objectContaining({ identifier }) as unknown,
+          data: expect.objectContaining({ identifier: stored }) as unknown,
         });
       }
     },
@@ -146,7 +147,19 @@ describe('User identifier API', () => {
       .expect(200);
     expect(db.userinfo.update).toHaveBeenCalledWith({
       where: { id: 7 },
-      data: expect.objectContaining({ identifier: 0 }) as unknown,
+      data: expect.objectContaining({ identifier: '0' }) as unknown,
+    });
+  });
+
+  it('PATCH /api/users/profile allows an admin to set a text identifier', async () => {
+    await request(httpServer)
+      .patch('/api/users/profile')
+      .set('Cookie', 'tokenut=test-session')
+      .send({ identifier: 'A-0012' })
+      .expect(200);
+    expect(db.userinfo.update).toHaveBeenCalledWith({
+      where: { id: 7 },
+      data: expect.objectContaining({ identifier: 'A-0012' }) as unknown,
     });
   });
 
@@ -163,7 +176,38 @@ describe('User identifier API', () => {
     expect(calls[0][0].data).not.toHaveProperty('identifier');
   });
 
-  it.each([-1, 1.5, 'abc', '', ' ', false, true, [], {}, '12', 2147483648])(
+  it.each([0, 42, '0012', 'A-12', 'شناسه ۱'])(
+    'stores identifier %p as text on admin creation and update',
+    async (identifier) => {
+      const stored = String(identifier);
+      db.userinfo.findUnique.mockResolvedValue(null);
+      db.userinfo.create.mockImplementation(({ data }: { data: object }) =>
+        Promise.resolve({ id: 8, ...data }),
+      );
+      await request(httpServer)
+        .post('/api/users/admin')
+        .set('Cookie', 'tokenut=test-session')
+        .send({ ...newUser, identifier })
+        .expect(201)
+        .expect(({ body }: { body: Record<string, unknown> }) => {
+          expect(body.identifier).toBe(stored);
+        });
+      expect(db.userinfo.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ identifier: stored }) as unknown,
+      });
+      db.userinfo.findUnique.mockResolvedValue(storedUser);
+      await request(httpServer)
+        .patch('/api/users/7')
+        .set('Cookie', 'tokenut=test-session')
+        .send({ identifier })
+        .expect(200)
+        .expect(({ body }: { body: Record<string, unknown> }) => {
+          expect(body.identifier).toBe(stored);
+        });
+    },
+  );
+
+  it.each([-1, 1.5, '', ' ', false, true, [], {}])(
     'rejects invalid identifier %p on creation and update',
     async (identifier) => {
       for (const path of ['/api/users/7', '/api/users/profile']) {
@@ -236,7 +280,7 @@ describe('User identifier API', () => {
     'prevents a %s from setting, changing or clearing the identifier',
     async (type) => {
       jwt.verifyAsync.mockResolvedValue({ id: 7, type });
-      for (const identifier of [0, 15, 42, null]) {
+      for (const identifier of [0, 15, 'A-0012', null]) {
         await request(httpServer)
           .patch('/api/users/profile')
           .set('Cookie', 'tokenut=test-session')
@@ -258,7 +302,7 @@ describe('User identifier API', () => {
     },
   );
 
-  it.each([0, null])(
+  it.each([0, 'A-0012', null])(
     'POST /api/users rejects identifier %p in public signup',
     async (identifier) => {
       await request(httpServer)
@@ -285,7 +329,7 @@ describe('User identifier API', () => {
       .get('/api/users/profile')
       .set('Cookie', 'tokenut=test-session')
       .expect(200);
-    expect(response.body).toMatchObject({ id: 7, identifier: 15 });
+    expect(response.body).toMatchObject({ id: 7, identifier: '15' });
     expect(response.body).not.toHaveProperty('password');
     await request(httpServer)
       .get('/api/users/7')
@@ -314,7 +358,7 @@ describe('User identifier API', () => {
       .expect(200);
 
     const users = response.body as Record<string, unknown>[];
-    expect(users).toMatchObject([{ id: 7, identifier: 15 }]);
+    expect(users).toMatchObject([{ id: 7, identifier: '15' }]);
     expect(users[0]).not.toHaveProperty('password');
     expect(db.userinfo.findMany).toHaveBeenCalledWith({
       omit: { password: true },
@@ -341,7 +385,7 @@ describe('User identifier API', () => {
           .expect(200);
         expect(response.body).not.toHaveProperty('password');
         if (actor.visible)
-          expect(response.body).toHaveProperty('identifier', 15);
+          expect(response.body).toHaveProperty('identifier', '15');
         else expect(response.body).not.toHaveProperty('identifier');
       }
     },
