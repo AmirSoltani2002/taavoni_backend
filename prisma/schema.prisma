@@ -323,6 +323,7 @@ enum ISARGARYTYPE {
 enum MARTYRRELATION {
   child
   brother
+  sister
   parent
   spouse
 }

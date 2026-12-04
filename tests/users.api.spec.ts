@@ -73,6 +73,22 @@ describe('Users API', () => {
     expect(usersService.update).toHaveBeenCalledWith(7, body);
   });
 
+  it('PATCH /users/:id accepts a martyr sister relation', async () => {
+    const body = {
+      isargaryType: 'martyrFamily',
+      martyrRelation: 'sister',
+    };
+    usersService.update.mockResolvedValue({ id: 7, ...body });
+
+    await request(httpServer)
+      .patch('/users/7')
+      .send(body)
+      .expect(200)
+      .expect({ id: 7, ...body });
+
+    expect(usersService.update).toHaveBeenCalledWith(7, body);
+  });
+
   it.each([
     { path: '/users/profile', userId: 1 },
     { path: '/users/7', userId: 7 },
