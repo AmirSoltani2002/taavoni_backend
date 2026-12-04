@@ -62,6 +62,19 @@ describe('User isargary information', () => {
     });
   });
 
+  it('preserves a sister relation for a martyr family member', () => {
+    expect(
+      normalizeIsargaryInfo({
+        isargaryType: ISARGARYTYPE.martyrFamily,
+        martyrRelation: MARTYRRELATION.sister,
+      }),
+    ).toMatchObject({
+      isargaryType: ISARGARYTYPE.martyrFamily,
+      martyrRelation: MARTYRRELATION.sister,
+      isargarRelation: null,
+    });
+  });
+
   it('erases previous details when the type changes', () => {
     expect(
       normalizeIsargaryInfo(
