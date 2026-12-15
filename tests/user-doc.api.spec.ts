@@ -9,6 +9,7 @@ import type { NextFunction, Request, Response } from 'express';
 import * as fs from 'fs';
 import * as path from 'path';
 import request from 'supertest';
+import { unzipSync } from 'fflate';
 import { UserDocController } from '../src/user-doc/user-doc.controller';
 import { UserDocService } from '../src/user-doc/user-doc.service';
 import { UsersService } from '../src/users/users.service';
@@ -27,6 +28,7 @@ describe('User document API', () => {
   let app: INestApplication;
   let httpServer: Parameters<typeof request>[0];
   let actor: Actor;
+  const createdArchives = new Set<string>();
 
   const userDocService = {
     create: jest.fn(),
@@ -85,11 +87,13 @@ describe('User document API', () => {
     for (const filename of fs.readdirSync(uploadDirectory)) {
       if (
         filename.endsWith(uploadTestSuffix) ||
-        filename === downloadTestFile
+        filename === downloadTestFile ||
+        createdArchives.has(filename)
       ) {
         fs.unlinkSync(path.join(uploadDirectory, filename));
       }
     }
+    createdArchives.clear();
   });
 
   afterAll(async () => {
@@ -142,6 +146,48 @@ describe('User document API', () => {
       expect.objectContaining({ userId: 7 }),
       false,
     );
+  });
+
+  it('stores several uploaded files in one row and downloads their ZIP', async () => {
+    actor = { id: 7, type: 'free' };
+    usersService.findOne.mockResolvedValue({ id: 7, type: 'free' });
+    let storedFilename = '';
+    userDocService.create.mockImplementation((data: { document: string }) => {
+      storedFilename = data.document;
+      createdArchives.add(storedFilename);
+      return Promise.resolve({ id: 12, ...data });
+    });
+
+    await request(httpServer)
+      .post('/user-doc')
+      .field('userId', '7')
+      .field('detail', 'مدارک آزمایشی')
+      .attach('file', Buffer.from('first file'), { filename: 'same.txt' })
+      .attach('file', Buffer.from('second file'), { filename: 'same.txt' })
+      .expect(201);
+
+    expect(userDocService.create).toHaveBeenCalledTimes(1);
+    expect(storedFilename).toMatch(/-documents\.zip$/);
+    const entries = unzipSync(
+      fs.readFileSync(path.join(uploadDirectory, storedFilename)),
+    );
+    expect(Buffer.from(entries['same.txt']).toString()).toBe('first file');
+    expect(Buffer.from(entries['same (2).txt']).toString()).toBe('second file');
+    expect(
+      fs
+        .readdirSync(uploadDirectory)
+        .filter((name) => name.endsWith('same.txt')),
+    ).toEqual([]);
+
+    userDocService.findOne.mockResolvedValue({
+      ...documentFor({ id: 7, type: 'free' }),
+      document: storedFilename,
+    });
+    const response = await request(httpServer)
+      .get('/user-doc/download/12')
+      .expect(200);
+    expect(response.headers['content-type']).toMatch(/application\/zip/);
+    expect(response.headers['content-disposition']).toContain('.zip');
   });
 
   it.each([
@@ -307,6 +353,83 @@ describe('User document API', () => {
       expect.stringMatching(uploadTestSuffix),
     );
     expect(updateCall[2]).toBe(true);
+  });
+
+  it('replaces a row with multiple files and removes the previous file', async () => {
+    actor = { id: 7, type: 'free' };
+    const oldFilePath = path.join(uploadDirectory, downloadTestFile);
+    fs.writeFileSync(oldFilePath, 'old file');
+    userDocService.findOne.mockResolvedValue(
+      documentFor({ id: 7, type: 'free' }),
+    );
+    let storedFilename = '';
+    userDocService.update.mockImplementation(
+      (_id: number, data: { document: string }) => {
+        storedFilename = data.document;
+        createdArchives.add(storedFilename);
+        return Promise.resolve({ id: 12, ...data });
+      },
+    );
+
+    await request(httpServer)
+      .patch('/user-doc/12')
+      .attach('file', Buffer.from('one'), { filename: 'one.txt' })
+      .attach('file', Buffer.from('two'), { filename: 'two.txt' })
+      .expect(200);
+
+    expect(fs.existsSync(oldFilePath)).toBe(false);
+    const entries = unzipSync(
+      fs.readFileSync(path.join(uploadDirectory, storedFilename)),
+    );
+    expect(Buffer.from(entries['one.txt']).toString()).toBe('one');
+    expect(Buffer.from(entries['two.txt']).toString()).toBe('two');
+  });
+
+  it('cleans up a rejected multi-file replacement and preserves the current file', async () => {
+    actor = { id: 7, type: 'free' };
+    const oldFilePath = path.join(uploadDirectory, downloadTestFile);
+    const archivesBefore = fs
+      .readdirSync(uploadDirectory)
+      .filter((name) => name.endsWith('-documents.zip'));
+    fs.writeFileSync(oldFilePath, 'old file');
+    userDocService.findOne.mockResolvedValue(
+      documentFor({ id: 7, type: 'free' }),
+    );
+    userDocService.update.mockRejectedValue(
+      new ConflictException('Edit is unavailable'),
+    );
+
+    await request(httpServer)
+      .patch('/user-doc/12')
+      .attach('file', Buffer.from('one'), { filename: 'one.txt' })
+      .attach('file', Buffer.from('two'), { filename: 'two.txt' })
+      .expect(409);
+
+    expect(fs.existsSync(oldFilePath)).toBe(true);
+    expect(
+      fs
+        .readdirSync(uploadDirectory)
+        .filter((name) => name.endsWith('-documents.zip')),
+    ).toEqual(archivesBefore);
+  });
+
+  it('rejects multi-file profile images', async () => {
+    actor = { id: 7, type: 'free' };
+    usersService.findOne.mockResolvedValue({ id: 7, type: 'free' });
+
+    await request(httpServer)
+      .post('/user-doc')
+      .field('userId', '7')
+      .field('detail', 'profile-image')
+      .attach('file', Buffer.from('one'), {
+        filename: `one${uploadTestSuffix}`,
+      })
+      .attach('file', Buffer.from('two'), {
+        filename: `two${uploadTestSuffix}`,
+      })
+      .expect(400);
+
+    expect(userDocService.create).not.toHaveBeenCalled();
   });
 
   it('removes a rejected replacement upload and preserves the current file', async () => {
