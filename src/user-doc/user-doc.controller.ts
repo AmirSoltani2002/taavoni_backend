@@ -12,7 +12,7 @@ import {
   Query,
   Request,
   Res,
-  UploadedFile,
+  UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
 import { UserDocService } from './user-doc.service';
@@ -20,14 +20,26 @@ import { CreateUserDocDto } from './dto/create-user-doc.dto';
 import { UpdateUserDocDto } from './dto/update-user-doc.dto';
 import { Roles } from 'src/auth/roles.decorator';
 import { UsersService } from 'src/users/users.service';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import * as fs from 'fs';
 import * as path from 'path';
+import { randomUUID } from 'crypto';
+import { finished } from 'stream/promises';
+import archiver from 'archiver';
 import type { Request as ExpressRequest, Response } from 'express';
 
 const uploadPath = './uploads/userdocs/';
 const ADMIN_TYPES = new Set(['admin', 'system']);
+const ARCHIVE_SUFFIX = '-documents.zip';
+const uploadInterceptor = FilesInterceptor('file', 20, {
+  storage: diskStorage({
+    destination: uploadPath,
+    filename: (_req, file, callback) => {
+      callback(null, `${randomUUID()}-${path.basename(file.originalname)}`);
+    },
+  }),
+});
 
 type Account = {
   id: number;
@@ -77,6 +89,46 @@ export class UserDocController {
     }
   }
 
+  private async storeFiles(files: Express.Multer.File[]) {
+    if (files.length === 1) {
+      return files[0].filename;
+    }
+
+    const filename = `${randomUUID()}${ARCHIVE_SUFFIX}`;
+    const archivePath = path.join(uploadPath, filename);
+    const output = fs.createWriteStream(archivePath);
+    const archive = archiver('zip', { zlib: { level: 9 } });
+    archive.on('error', (error) => output.destroy(error));
+    archive.on('warning', (error) => output.destroy(error));
+    archive.pipe(output);
+
+    const names = new Set<string>();
+    for (const file of files) {
+      const originalName =
+        path.basename(file.originalname.replace(/\\/g, '/')) || 'file';
+      const extension = path.extname(originalName);
+      const stem = originalName.slice(0, -extension.length || undefined);
+      let entryName = originalName;
+      let duplicate = 2;
+      while (names.has(entryName)) {
+        entryName = `${stem} (${duplicate++})${extension}`;
+      }
+      names.add(entryName);
+      archive.file(file.path, { name: entryName });
+    }
+
+    try {
+      await Promise.all([archive.finalize(), finished(output)]);
+      await Promise.all(files.map((file) => this.removeFile(file.path)));
+      return filename;
+    } catch (error) {
+      archive.abort();
+      output.destroy();
+      await this.removeFile(archivePath);
+      throw error;
+    }
+  }
+
   @UseInterceptors()
   @Get('profile')
   findMy(
@@ -97,7 +149,10 @@ export class UserDocController {
       this.assertDocumentAccess(req.user, fileDoc.user, fileDoc.detail);
     }
     const filePath = path.join(uploadPath, fileDoc.document);
-    res.download(filePath, (err) => {
+    const downloadName = fileDoc.document.endsWith(ARCHIVE_SUFFIX)
+      ? `${fileDoc.detail || 'document'}.zip`
+      : fileDoc.document;
+    res.download(filePath, downloadName, (err) => {
       if (err) {
         console.log(err);
         res.status(404).send('File not found');
@@ -111,41 +166,35 @@ export class UserDocController {
     return this.userDocService.findAllByUser(+id, detail);
   }
 
-  @UseInterceptors(
-    FileInterceptor('file', {
-      storage: diskStorage({
-        destination: './uploads/userdocs/',
-        filename: (req, file, callback) => {
-          const uniqueSuffix =
-            Date.now() + '-' + Math.round(Math.random() * 1e9);
-          callback(null, `${uniqueSuffix}-${file.originalname}`);
-        },
-      }),
-      fileFilter: (req, file, callback) => {
-        callback(null, true);
-      },
-    }),
-  )
+  @UseInterceptors(uploadInterceptor)
   @Post()
   async create(
     @Body() createUserDocDto: CreateUserDocDto,
-    @UploadedFile() file: Express.Multer.File,
+    @UploadedFiles() files: Express.Multer.File[],
     @Request() req: AuthenticatedRequest,
   ) {
-    if (!file) throw new BadRequestException('No File is Sent');
-    createUserDocDto.document = `${file?.filename}`;
+    if (!files?.length) throw new BadRequestException('No File is Sent');
+    let storedFilename: string | undefined;
     try {
       const owner = await this.usersService.findOne(createUserDocDto.userId);
       if (!owner) {
         throw new NotFoundException('User is not found');
       }
       this.assertDocumentAccess(req.user, owner, createUserDocDto.detail);
+      if (createUserDocDto.detail === 'profile-image' && files.length > 1) {
+        throw new BadRequestException('A profile image must contain one file');
+      }
+      storedFilename = await this.storeFiles(files);
+      createUserDocDto.document = storedFilename;
       return await this.userDocService.create(
         createUserDocDto,
         ADMIN_TYPES.has(req.user.type ?? ''),
       );
     } catch (error) {
-      await this.removeFile(file.path);
+      await Promise.all(files.map((file) => this.removeFile(file.path)));
+      if (storedFilename && files.length > 1) {
+        await this.removeFile(path.join(uploadPath, storedFilename));
+      }
       throw error;
     }
   }
@@ -168,28 +217,15 @@ export class UserDocController {
     return this.userDocService.verify(+id);
   }
 
-  @UseInterceptors(
-    FileInterceptor('file', {
-      storage: diskStorage({
-        destination: uploadPath,
-        filename: (req, file, callback) => {
-          const uniqueSuffix =
-            Date.now() + '-' + Math.round(Math.random() * 1e9);
-          callback(null, `${uniqueSuffix}-${file.originalname}`);
-        },
-      }),
-      fileFilter: (req, file, callback) => {
-        callback(null, true);
-      },
-    }),
-  )
+  @UseInterceptors(uploadInterceptor)
   @Patch(':id')
   async update(
     @Param('id') id: string,
     @Body() updateUserDocDto: UpdateUserDocDto,
     @Request() req: AuthenticatedRequest,
-    @UploadedFile() file?: Express.Multer.File,
+    @UploadedFiles() files?: Express.Multer.File[],
   ) {
+    let storedFilename: string | undefined;
     try {
       const existingDocument = await this.userDocService.findOne(+id);
       this.assertDocumentAccess(
@@ -203,20 +239,33 @@ export class UserDocController {
       ) {
         throw new BadRequestException('Document ownership cannot be changed');
       }
-      if (file) {
-        updateUserDocDto.document = `${file?.filename}`;
+      if (files?.length) {
+        if (
+          files.length > 1 &&
+          (existingDocument.detail === 'profile-image' ||
+            updateUserDocDto.detail === 'profile-image')
+        ) {
+          throw new BadRequestException(
+            'A profile image must contain one file',
+          );
+        }
+        storedFilename = await this.storeFiles(files);
+        updateUserDocDto.document = storedFilename;
       }
       const updatedDocument = await this.userDocService.update(
         +id,
         updateUserDocDto,
         !ADMIN_TYPES.has(req.user.type ?? ''),
       );
-      if (file) {
+      if (files?.length) {
         await this.removeFile(path.join(uploadPath, existingDocument.document));
       }
       return updatedDocument;
     } catch (error) {
-      await this.removeFile(file?.path);
+      await Promise.all(files?.map((file) => this.removeFile(file.path)) ?? []);
+      if (storedFilename && files && files.length > 1) {
+        await this.removeFile(path.join(uploadPath, storedFilename));
+      }
       throw error;
     }
   }
