@@ -159,6 +159,89 @@ describe('Users API', () => {
     });
   });
 
+  it.each(['admin', 'system'])(
+    'POST /users rejects public signup with the %s type',
+    async (type) => {
+      const hashPassword = jest.spyOn(PasswordService, 'hashPassword');
+
+      await request(httpServer)
+        .post('/users')
+        .send({
+          name: 'Test',
+          lastName: 'User',
+          sex: 'male',
+          nationalNumber: '0012345678',
+          password: 'safe-password',
+          type,
+        })
+        .expect(403);
+
+      expect(hashPassword).not.toHaveBeenCalled();
+      expect(usersService.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    'tehranUni',
+    'universityFaculty',
+    'otherUni',
+    'otherUniversityFaculty',
+    'employee',
+    'free',
+  ])(
+    'POST /users still allows public signup with the %s type',
+    async (type) => {
+      jest
+        .spyOn(PasswordService, 'hashPassword')
+        .mockResolvedValue('hashed-password');
+      usersService.create.mockResolvedValue({ id: 8, type });
+
+      await request(httpServer)
+        .post('/users')
+        .send({
+          name: 'Test',
+          lastName: 'User',
+          sex: 'male',
+          nationalNumber: '0012345678',
+          password: 'safe-password',
+          type,
+        })
+        .expect(201);
+
+      expect(usersService.create).toHaveBeenCalledWith(
+        expect.objectContaining({ type }),
+      );
+    },
+  );
+
+  it('POST /users/admin still creates an admin account', async () => {
+    jest
+      .spyOn(PasswordService, 'hashPassword')
+      .mockResolvedValue('hashed-password');
+    usersService.create.mockResolvedValue({ id: 8, type: 'admin' });
+
+    await request(httpServer)
+      .post('/users/admin')
+      .send({
+        name: 'Test',
+        lastName: 'Admin',
+        sex: 'male',
+        nationalNumber: '0012345678',
+        password: 'safe-password',
+        type: 'admin',
+      })
+      .expect(201);
+
+    expect(usersService.create).toHaveBeenCalledWith({
+      name: 'Test',
+      lastName: 'Admin',
+      sex: 'male',
+      nationalNumber: '0012345678',
+      password: 'hashed-password',
+      type: 'admin',
+    });
+  });
+
   it.each([
     [{ isargaryType: 'unknown' }],
     [{ janbaziPercent: 12 }],
