@@ -32,6 +32,15 @@ export class UsersController {
   @Public(true)
   @Post()
   async create(@Body() createUserDto: CreateUserDto) {
+    if (createUserDto.type && ADMIN_TYPES.has(createUserDto.type)) {
+      throw new ForbiddenException(
+        'Administrative accounts cannot use public signup',
+      );
+    }
+    return this.createUser(createUserDto);
+  }
+
+  private async createUser(createUserDto: CreateUserDto) {
     //if (!file) throw new BadRequestException('National card file is required');
     const {accepted, ...rest} = createUserDto;
     rest.password = await PasswordService.hashPassword(rest.password);
@@ -53,7 +62,7 @@ export class UsersController {
   @Roles(['system', 'admin'])
   @Post('admin')
   async createByAdmin(@Body() createUserDto: AdminCreateUserDto) {
-    const user = await this.create(createUserDto);
+    const user = await this.createUser(createUserDto);
     return { ...user, password: undefined };
   }
 
