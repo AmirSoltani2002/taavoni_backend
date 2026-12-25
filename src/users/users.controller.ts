@@ -1,4 +1,10 @@
 import {
+  RequireAction,
+  checkAction,
+  type Actor,
+} from '../access-management/actions';
+import { CascadeDelete } from '../access-management/cascade';
+import {
   Controller,
   Get,
   Post,
@@ -40,11 +46,19 @@ export class UsersController {
     return this.createUser(createUserDto);
   }
 
-  private async createUser(createUserDto: CreateUserDto) {
+  private async createUser(
+    createUserDto: CreateUserDto,
+    disabledActions?: string[],
+  ) {
     //if (!file) throw new BadRequestException('National card file is required');
     const {accepted, ...rest} = createUserDto;
     rest.password = await PasswordService.hashPassword(rest.password);
-    const user =  await this.usersService.create(rest);
+    const user = await this.usersService.create({
+      ...rest,
+      ...(disabledActions?.length
+        ? { adminAccess: { create: { disabledActions } } }
+        : {}),
+    });
     // const ticketBody = {
     //   userId: user.id,
     //   type: 'signup',
@@ -61,8 +75,19 @@ export class UsersController {
 
   @Roles(['system', 'admin'])
   @Post('admin')
-  async createByAdmin(@Body() createUserDto: AdminCreateUserDto) {
-    const user = await this.createUser(createUserDto);
+  async createByAdmin(
+    @Body() createUserDto: AdminCreateUserDto,
+    @Request() { user: actor }: { user: Actor },
+  ) {
+    const creatingAdmin = createUserDto.type === 'admin';
+    if (actor.type === 'admin' && createUserDto.type === 'system') {
+      throw new ForbiddenException();
+    }
+    checkAction(actor, creatingAdmin ? 'admins.manage' : 'users.manage');
+    const user = await this.createUser(
+      createUserDto,
+      creatingAdmin ? actor.disabledActions : undefined,
+    );
     return { ...user, password: undefined };
   }
 
@@ -95,6 +120,12 @@ export class UsersController {
     @Request() req: { user: { id: number; type: string } },
   ) {
     if (
+      req.user.type === 'admin' &&
+      updateUserDto.type !== undefined &&
+      updateUserDto.type !== req.user.type
+    )
+      throw new ForbiddenException();
+    if (
       updateUserDto.identifier !== undefined &&
       !ADMIN_TYPES.has(req['user'].type)
     ) {
@@ -115,7 +146,8 @@ export class UsersController {
   }
 
   @Delete('profile')
-  removeProfile(@Request() req) {
+  removeProfile(@Request() req: { user: Actor }) {
+    if (req.user.type === 'admin') throw new ForbiddenException();
     return this.usersService.remove(+req['user'].id);
   }
 
@@ -161,13 +193,39 @@ export class UsersController {
 
   @Roles(['admin', 'system'])
   @Patch(':id')
-  async update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
-    const { password, ..._rest } = updateUserDto;
-    if (password !== undefined) {
-      const targetUser = await this.usersService.findOne(+id);
-      if (!targetUser) throw new NotFoundException();
-      if (ADMIN_TYPES.has(targetUser.type ?? ''))
+  async update(
+    @Param('id') id: string,
+    @Body() updateUserDto: UpdateUserDto,
+    @Request() { user: actor }: { user: Actor },
+  ) {
+    const { password, accepted, type, ...profile } = updateUserDto;
+    if (actor.type === 'admin' || password !== undefined) {
+      const target = await this.usersService.findOne(+id);
+      if (!target) throw new NotFoundException();
+      if (password !== undefined && ADMIN_TYPES.has(target.type ?? '')) {
         throw new ForbiddenException();
+      }
+      if (actor.type === 'admin') {
+        const administrative = target.type === 'admin';
+        if (
+          target.type === 'system' ||
+          (type !== undefined &&
+            type !== target.type &&
+            (administrative || ADMIN_TYPES.has(type ?? ''))) ||
+          (administrative &&
+            accepted !== undefined &&
+            accepted !== target.accepted)
+        )
+          throw new ForbiddenException();
+        if (accepted !== undefined && accepted !== target.accepted)
+          checkAction(actor, 'users.approve');
+        if (password !== undefined) checkAction(actor, 'users.resetPassword');
+        if (
+          (type !== undefined && type !== target.type) ||
+          Object.values(profile).some((value) => value !== undefined)
+        )
+          checkAction(actor, administrative ? 'admins.manage' : 'users.manage');
+      }
     }
     if (password) {
       updateUserDto.password = await PasswordService.hashPassword(password);
@@ -177,6 +235,8 @@ export class UsersController {
   }
 
   @Roles(['system', 'admin'])
+  @CascadeDelete('users')
+  @RequireAction('users.delete')
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.usersService.remove(+id);

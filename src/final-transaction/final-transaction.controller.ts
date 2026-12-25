@@ -1,4 +1,23 @@
-import { Controller, Get, Post, Body, Patch, Request, Param, Delete, UseInterceptors, UnauthorizedException, BadRequestException, UploadedFile, Res } from '@nestjs/common';
+import {
+  RequireAction,
+  checkPayment,
+  type Actor,
+} from '../access-management/actions';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Request,
+  Param,
+  Delete,
+  UseInterceptors,
+  UnauthorizedException,
+  BadRequestException,
+  UploadedFile,
+  Res,
+} from '@nestjs/common';
 import { FinalTransactionService } from './final-transaction.service';
 import { CreateFinalTransactionDto } from './dto/create-final-transaction.dto';
 import { UpdateFinalTransactionDto } from './dto/update-final-transaction.dto';
@@ -51,8 +70,19 @@ export class FinalTransactionController {
       },
     }),
   )
+  @RequireAction('payments.manage')
   @Post()
-  create(@Body() createFinalTransactionDto: CreateFinalTransactionDto, @Request() req, @UploadedFile() file: Express.Multer.File) {
+  async create(
+    @Body() createFinalTransactionDto: CreateFinalTransactionDto,
+    @Request() req: { user: Actor & { type: string } },
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    try {
+      checkPayment(req.user, createFinalTransactionDto, true);
+    } catch (error) {
+      if (file) await removeUploadedDocument(file.filename);
+      throw error;
+    }
     const canLeavePaymentDetailsEmpty = ['admin', 'system'].includes(req['user'].type);
     if (file) {
       createFinalTransactionDto.document = `${file.filename}`;
@@ -126,7 +156,12 @@ export class FinalTransactionController {
     }),
   )
   @Patch(':id')
-  async update(@Param('id') id: string, @Body() updateFinalTransactionDto: UpdateFinalTransactionDto, @Request() req, @UploadedFile() file?: Express.Multer.File) {
+  async update(
+    @Param('id') id: string,
+    @Body() updateFinalTransactionDto: UpdateFinalTransactionDto,
+    @Request() req: { user: Actor & { type: string } },
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
     if (file && updateFinalTransactionDto.removeDocument) {
       await removeUploadedDocument(file.filename);
       throw new BadRequestException('A document cannot be replaced and removed at the same time');
@@ -149,6 +184,7 @@ export class FinalTransactionController {
       preventClearingTransactionPaymentDetails(updateFinalTransactionDto);
     }
     try {
+      checkPayment(req.user, updateFinalTransactionDto, false);
       const updatedTransaction = await this.transactionService.update(+id, updateFinalTransactionDto);
       if ((file || updateFinalTransactionDto.removeDocument) && existingFile.document) {
         await removeUploadedDocument(existingFile.document);
@@ -162,6 +198,7 @@ export class FinalTransactionController {
     }
   }
 
+  @RequireAction('payments.delete')
   @Delete(':id')
   async remove(@Param('id') id: string, @Request() req) {
     const file = await this.transactionService.findOne(+id);

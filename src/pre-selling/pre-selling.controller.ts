@@ -1,3 +1,5 @@
+import { RequireAction } from '../access-management/actions';
+import { CascadeDelete } from '../access-management/cascade';
 import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
 import { PreSellingService } from './pre-selling.service';
 import { CreatePreSellingDto } from './dto/create-pre-selling.dto';
@@ -12,6 +14,7 @@ export class PreSellingController {
               private readonly projectsService: ProjectsService
   ) {}
 
+  @RequireAction('presales.manage')
   @Post()
   async create(@Body() createPreSellingDto: CreatePreSellingDto) {
     const project = await this.projectsService.findOne(createPreSellingDto.projectId);
@@ -40,6 +43,7 @@ export class PreSellingController {
     return this.preSellingService.findOne(+id);
   }
 
+  @RequireAction('presales.manage')
   @Patch(':id')
   async update(@Param('id') id: string, @Body() updatePreSellingDto: UpdatePreSellingDto) {
     if(updatePreSellingDto.projectId){
@@ -54,6 +58,8 @@ export class PreSellingController {
     return this.preSellingService.update(+id, updatePreSellingDto);
   }
 
+  @CascadeDelete('pre-selling')
+  @RequireAction('presales.delete')
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.preSellingService.remove(+id);

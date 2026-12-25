@@ -1,3 +1,4 @@
+import { RequireAction } from '../access-management/actions';
 import {
   Controller,
   Get,
@@ -50,6 +51,7 @@ export class SubProjectDocsController {
       },
     }),
   )
+  @RequireAction('projects.manage')
   @Post()
   create(
     @Body() createSubProjectDocDto: CreateSubProjectDocDto,
@@ -128,7 +130,7 @@ export class SubProjectDocsController {
       },
     }),
   )
-
+  @RequireAction('projects.manage')
   @Patch(':id')
   update(
     @Param('id') id: string,
@@ -145,6 +147,7 @@ export class SubProjectDocsController {
    * Delete SubProjectDoc by ID
    */
 
+  @RequireAction('projects.manage')
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.subProjectDocsService.remove(+id);

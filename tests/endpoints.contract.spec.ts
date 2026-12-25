@@ -1,3 +1,4 @@
+import { AccessController } from '../src/access-management/access.controller';
 import { RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { AppController } from '../src/app.controller';
@@ -34,6 +35,7 @@ type Endpoint = {
 };
 
 const controllers: ControllerClass[] = [
+  AccessController,
   AppController,
   AuthController,
   BlocksController,
