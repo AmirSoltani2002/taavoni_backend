@@ -1,3 +1,4 @@
+import { RequireAction } from '../access-management/actions';
 import {
   Body,
   Controller,
@@ -18,6 +19,7 @@ import { NegativeFloorsService } from './negative-floors.service';
 export class NegativeFloorsController {
   constructor(private readonly negativeFloorsService: NegativeFloorsService) {}
 
+  @RequireAction('projects.manage')
   @Post('multiple')
   createMany(
     @Body(new ParseArrayPipe({ items: CreateNegativeFloorDto }))
@@ -26,6 +28,7 @@ export class NegativeFloorsController {
     return this.negativeFloorsService.createMany(createNegativeFloorDtos);
   }
 
+  @RequireAction('projects.manage')
   @Post()
   create(@Body() createNegativeFloorDto: CreateNegativeFloorDto) {
     return this.negativeFloorsService.create(createNegativeFloorDto);
@@ -46,6 +49,7 @@ export class NegativeFloorsController {
     return this.negativeFloorsService.findOne(+id);
   }
 
+  @RequireAction('projects.manage')
   @Patch(':id')
   update(
     @Param('id') id: string,
@@ -54,6 +58,7 @@ export class NegativeFloorsController {
     return this.negativeFloorsService.update(+id, updateNegativeFloorDto);
   }
 
+  @RequireAction('projects.manage')
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.negativeFloorsService.remove(+id);

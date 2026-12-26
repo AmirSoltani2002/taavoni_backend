@@ -1,3 +1,4 @@
+import { RequireAction } from '../access-management/actions';
 import { Controller, Get, Post, Body, Patch, Param, Res, Delete, Request, UnauthorizedException, UseInterceptors, UploadedFile, BadRequestException } from '@nestjs/common';
 import { InvoiceService } from './invoice.service';
 import { CreateInvoiceDto } from './dto/create-invoice.dto';
@@ -35,6 +36,7 @@ export class InvoiceController {
       },
     }),
   )
+  @RequireAction('payments.manage')
   @Post()
   create(@Body() createInvoiceDto: CreateInvoiceDto, @Request() req, @UploadedFile() file: Express.Multer.File) {
     if(!file){
@@ -102,6 +104,7 @@ export class InvoiceController {
       },
     }),
   )
+  @RequireAction('payments.manage')
   @Patch(':id')
   async update(@Param('id') id: string, @Body() updateInvoiceDto: UpdateInvoiceDto, @Request() req, @UploadedFile() file?: Express.Multer.File) {
     if(file){
@@ -118,6 +121,7 @@ export class InvoiceController {
     return this.invoiceService.update(+id, updateInvoiceDto);
   }
 
+  @RequireAction('payments.delete')
   @Delete(':id')
   async remove(@Param('id') id: string, @Request() req) {
     const file = await this.invoiceService.findOne(+id);

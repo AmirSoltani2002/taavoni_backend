@@ -1,3 +1,5 @@
+import { AccessModule } from './access-management/access.module';
+import { ActionGuard } from './access-management/action.guard';
 import { Module } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { CacheModule } from '@nestjs/cache-manager';
@@ -47,6 +49,7 @@ import { UsersModule } from './users/users.module';
         ttl: Number(config.get('CACHE_TTL_MS') ?? 30_000),
       }),
     }),
+    AccessModule,
     UsersModule,
     DatabaseModule,
     AuthModule,
@@ -79,6 +82,7 @@ import { UsersModule } from './users/users.module';
       provide: APP_GUARD,
       useClass: GlobalGuard,
     },
+    { provide: APP_GUARD, useClass: ActionGuard },
     {
       provide: APP_INTERCEPTOR,
       useClass: UserAwareCacheInterceptor,

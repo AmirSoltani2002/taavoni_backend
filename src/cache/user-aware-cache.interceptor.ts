@@ -3,6 +3,12 @@ import { CACHE_MANAGER, CacheInterceptor } from '@nestjs/cache-manager';
 import { Reflector } from '@nestjs/core';
 import type { Cache } from 'cache-manager';
 
+type CacheRequest = {
+  method: string;
+  originalUrl: string;
+  user?: { id: number };
+};
+
 @Injectable()
 export class UserAwareCacheInterceptor extends CacheInterceptor {
   constructor(
@@ -13,8 +19,11 @@ export class UserAwareCacheInterceptor extends CacheInterceptor {
   }
 
   protected trackBy(context: ExecutionContext): string | undefined {
-    const request = context.switchToHttp().getRequest();
-    if (request.method !== 'GET') {
+    const request = context.switchToHttp().getRequest<CacheRequest>();
+    if (
+      request.method !== 'GET' ||
+      request.originalUrl?.startsWith('/api/access-management/')
+    ) {
       return undefined;
     }
 

@@ -43,7 +43,7 @@ export class UserDocService {
 
   async update(
     id: number,
-    updateUserDocDto: UpdateUserDocDto,
+    updateUserDocDto: UpdateUserDocDto & { validation?: false },
     consumeInvestorEdit = false,
   ) {
     const { userId, ...rest } = updateUserDocDto;

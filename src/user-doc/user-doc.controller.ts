@@ -1,4 +1,9 @@
 import {
+  RequireAction,
+  checkAction,
+  restricted,
+} from '../access-management/actions';
+import {
   BadRequestException,
   Body,
   Controller,
@@ -75,6 +80,20 @@ export class UserDocController {
       throw new ForbiddenException(
         'You do not have access to this user document',
       );
+    }
+  }
+
+  private checkWrite(actor: Account, owner: Account, detail?: string | null) {
+    this.assertDocumentAccess(actor, owner, detail);
+    if (actor.id === owner.id || actor.type !== 'admin') return;
+    if (owner.type === 'system') throw new ForbiddenException();
+    if (detail === 'profile-image') {
+      checkAction(
+        actor,
+        owner.type === 'admin' ? 'admins.manage' : 'users.manage',
+      );
+    } else {
+      checkAction(actor, 'documents.manage');
     }
   }
 
@@ -180,7 +199,7 @@ export class UserDocController {
       if (!owner) {
         throw new NotFoundException('User is not found');
       }
-      this.assertDocumentAccess(req.user, owner, createUserDocDto.detail);
+      this.checkWrite(req.user, owner, createUserDocDto.detail);
       if (createUserDocDto.detail === 'profile-image' && files.length > 1) {
         throw new BadRequestException('A profile image must contain one file');
       }
@@ -188,7 +207,9 @@ export class UserDocController {
       createUserDocDto.document = storedFilename;
       return await this.userDocService.create(
         createUserDocDto,
-        ADMIN_TYPES.has(req.user.type ?? ''),
+        ADMIN_TYPES.has(req.user.type ?? '') &&
+          (owner.id === req.user.id ||
+            !restricted(req.user, 'documents.verify')),
       );
     } catch (error) {
       await Promise.all(files.map((file) => this.removeFile(file.path)));
@@ -212,8 +233,15 @@ export class UserDocController {
   }
 
   @Roles(['admin', 'system'])
+  @RequireAction('documents.verify')
   @Patch(':id/verify')
-  verify(@Param('id') id: string) {
+  async verify(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
+    if (req.user.type === 'admin') {
+      const document = await this.userDocService.findOne(+id);
+      if (document && ADMIN_TYPES.has(document.user.type ?? '')) {
+        throw new ForbiddenException();
+      }
+    }
     return this.userDocService.verify(+id);
   }
 
@@ -228,16 +256,19 @@ export class UserDocController {
     let storedFilename: string | undefined;
     try {
       const existingDocument = await this.userDocService.findOne(+id);
-      this.assertDocumentAccess(
-        req.user,
-        existingDocument.user,
-        existingDocument.detail,
-      );
+      this.checkWrite(req.user, existingDocument.user, existingDocument.detail);
       if (
         updateUserDocDto.userId !== undefined &&
         updateUserDocDto.userId !== existingDocument.userId
       ) {
         throw new BadRequestException('Document ownership cannot be changed');
+      }
+      if (updateUserDocDto.detail !== undefined) {
+        this.checkWrite(
+          req.user,
+          existingDocument.user,
+          updateUserDocDto.detail,
+        );
       }
       if (files?.length) {
         if (
@@ -254,7 +285,10 @@ export class UserDocController {
       }
       const updatedDocument = await this.userDocService.update(
         +id,
-        updateUserDocDto,
+        restricted(req.user, 'documents.verify') &&
+          existingDocument.userId !== req.user.id
+          ? { ...updateUserDocDto, validation: false }
+          : updateUserDocDto,
         !ADMIN_TYPES.has(req.user.type ?? ''),
       );
       if (files?.length) {
@@ -273,11 +307,7 @@ export class UserDocController {
   @Delete(':id')
   async remove(@Param('id') id: number, @Request() req: AuthenticatedRequest) {
     const existingDocument = await this.userDocService.findOne(+id);
-    this.assertDocumentAccess(
-      req.user,
-      existingDocument.user,
-      existingDocument.detail,
-    );
+    this.checkWrite(req.user, existingDocument.user, existingDocument.detail);
     return this.userDocService.remove(+id);
   }
 }
